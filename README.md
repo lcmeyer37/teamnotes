@@ -183,9 +183,8 @@ first properly and deliberately deferred the second.
 
 Live co-editing over WebSockets is the next step. Correct real-time collaboration needs OT or a CRDT
 (e.g. Yjs/Automerge), presence and reconnection handling. That's a large, separate system.
-Optimistic concurrency keeps every saved document consistent in the meantime.
-Optimistic concurrency is also the foundation a real-time layer would keep using for
-persistence (see "With more time").
+Optimistic concurrency keeps every saved document consistent in the meantime, and a real-time
+layer would keep using it for persistence (see "With more time").
 
 ### 3. Notes as HTML/CSS/JS "artifacts", stored safely
 Note `content` is free-form text, including interactive HTML/JS, so teams can share small live
