@@ -4,7 +4,7 @@ from ..authz import require
 from ..errors import APIError
 from ..extensions import db
 from ..models import AuditLog
-from .common import paged_list
+from .common import paginate
 
 bp = Blueprint("audit", __name__, url_prefix="/audit")
 
@@ -23,4 +23,6 @@ def list_audit():
     if rt := request.args.get("resource_type"):
         where.append(AuditLog.resource_type == rt)
     stmt = db.select(AuditLog).order_by(AuditLog.id.desc())
-    return paged_list(g.user, "audit", scope, stmt, extra_where=where)
+    for w in where:
+        stmt = stmt.where(w)
+    return paginate(stmt, "audit_log")

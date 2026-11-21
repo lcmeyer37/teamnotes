@@ -1,4 +1,4 @@
-from flask import Blueprint, g, jsonify, request
+from flask import Blueprint, g, request
 
 from .. import audit
 from ..auth import hash_password
@@ -8,7 +8,7 @@ from ..extensions import db
 from ..models import Role, User
 from ..seed import get_role
 from ..validation import EMAIL_RE, Field, json_body, validate
-from .common import paged_list
+from .common import paginate, respond, scoped
 
 bp = Blueprint("users", __name__, url_prefix="/users")
 
@@ -37,7 +37,7 @@ def _resolve_role(name):
 @bp.get("")
 def list_users():
     scope = require(g.user, "users", "read")
-    return paged_list(g.user, "users", scope, db.select(User).order_by(User.id))
+    return paginate(scoped(db.select(User).order_by(User.id), g.user, "users", scope), "users")
 
 
 @bp.post("")
@@ -52,12 +52,12 @@ def create_user():
     db.session.flush()
     audit.record("user.create", "users", user.id, email=user.email, role=user.role.name)
     db.session.commit()
-    return jsonify(user.to_dict()), 201
+    return respond("user", user.to_dict(), 201)
 
 
 @bp.get("/<int:user_id>")
 def get_user(user_id):
-    return jsonify(load_readable(g.user, User, "users", user_id).to_dict())
+    return respond("user", load_readable(g.user, User, "users", user_id).to_dict())
 
 
 @bp.route("/<int:user_id>", methods=["PUT", "PATCH"])
@@ -88,7 +88,7 @@ def update_user(user_id):
     changed = sorted(k if k != "password" else "password(redacted)" for k in data)
     audit.record("user.update", "users", user.id, fields=changed)
     db.session.commit()
-    return jsonify(user.to_dict())
+    return respond("user", user.to_dict())
 
 
 @bp.delete("/<int:user_id>")

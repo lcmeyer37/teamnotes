@@ -1,7 +1,7 @@
 def test_login_ok_returns_token_and_user(api):
     r = api.post("/auth/login", json={"email": "LUCAS@example.com", "password": "password123"})
     assert r.status_code == 200
-    body = r.get_json()
+    body = r.get_json()["data"]
     assert body["token_type"] == "Bearer" and body["access_token"]
     assert body["user"]["email"] == "lucas@example.com"
     assert "password_hash" not in body["user"]
@@ -21,11 +21,11 @@ def test_protected_routes_require_token(api):
 
 
 def test_health_is_public(api):
-    assert api.get("/health").get_json() == {"status": "ok"}
+    assert api.get("/health").get_json() == {"data": {"status": "ok"}}
 
 
 def test_me_lists_effective_permissions(api):
-    body = api.as_("lucas").get("/auth/me").get_json()
+    body = api.as_("lucas").get("/auth/me").get_json()["data"]
     perms = {(p["resource"], p["action"]): p["scope"] for p in body["permissions"]}
     assert perms[("notes", "delete")] == "team"
     assert perms[("users", "update")] == "self"

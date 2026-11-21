@@ -55,7 +55,7 @@ audit integrity. The suite passes on both SQLite and PostgreSQL 17.
 ### Try it with curl
 ```bash
 TOKEN=$(curl -s localhost:8000/auth/login -H 'Content-Type: application/json' \
-  -d '{"email":"lucas@example.com","password":"password123"}' | jq -r .access_token)
+  -d '{"email":"lucas@example.com","password":"password123"}' | jq -r .data.access_token)
 curl -s localhost:8000/notes -H "Authorization: Bearer $TOKEN"
 curl -s localhost:8000/notes -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d '{"team_id":1,"title":"Runbook","content":"<h1>Deploy steps</h1>"}'
@@ -68,8 +68,29 @@ curl -s -X PATCH localhost:8000/notes/1 -H "Authorization: Bearer $TOKEN" -H 'Co
 ## API
 
 All endpoints except `POST /auth/login` and `GET /health` require `Authorization: Bearer <token>`.
-Errors always have the shape `{"error": {"code", "message", "details?"}}`.
-Lists return `{"items", "total", "limit", "offset"}` (`?limit=1..100&offset=`).
+Every response uses one of three envelopes, keyed by resource name:
+
+```jsonc
+// single object: GET /notes/1, POST /notes, PATCH /notes/1, ...
+{ "data": { "note": { "id": 1, "team_id": 1, "title": "On-call runbook", "content": "...",
+                      "version": 1, "created_by": 2, "updated_by": 2,
+                      "created_at": "...", "updated_at": "..." } } }
+
+// list: GET /notes?page=1&page_size=2
+{ "data": { "notes": [ { ... }, { ... } ] },
+  "metadata": { "page": 1, "page_size": 2, "pages": 3, "total_objects": 5 } }
+
+// error: any 4xx/5xx
+{ "error": { "code": "version_conflict", "message": "...", "details": { "current_version": 2 } } }
+```
+
+- Pagination: `page` starts at 1 (default 1), `page_size` is 1..100 (default 20). The server turns
+  these into `LIMIT`/`OFFSET` in SQL. A page past the end returns an empty list, not an error.
+  Bad values return 422 with one entry per parameter in `details`.
+- Keys: `user`/`users`, `team`/`teams`, `note`/`notes`, `members`, `membership`, `roles`, `audit_log`.
+  `POST /auth/login` returns `data.access_token`, `data.token_type`, `data.expires_in`, `data.user`;
+  `GET /auth/me` returns `data.user` and `data.permissions`.
+- Clients branch on `error.code`. `message` is for people, `details` holds per-field specifics.
 
 | Method | Path | Permission | Notes |
 |---|---|---|---|

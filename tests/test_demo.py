@@ -24,7 +24,7 @@ def demo():
         def login(email, pw=DEMO_PASSWORD):
             r = c.post("/auth/login", json={"email": email, "password": pw})
             assert r.status_code == 200, r.get_json()
-            return {"Authorization": f"Bearer {r.get_json()['access_token']}"}
+            return {"Authorization": f"Bearer {r.get_json()['data']['access_token']}"}
 
         yield c, login
         db.session.remove()
@@ -44,20 +44,20 @@ def _titles_by_team(teams):
 ])
 def test_each_demo_user_sees_exactly_their_teams_notes(demo, email, teams):
     c, login = demo
-    items = c.get("/notes?limit=100", headers=login(email)).get_json()["items"]
+    items = c.get("/notes?page_size=100", headers=login(email)).get_json()["data"]["notes"]
     assert {n["title"] for n in items} == _titles_by_team(teams)
 
 
 def test_admin_sees_every_note_once(demo):
     c, login = demo
-    body = c.get("/notes?limit=100", headers=login("admin@example.com", "admin12345")).get_json()
-    assert body["total"] == len(NOTES)
+    body = c.get("/notes?page_size=100", headers=login("admin@example.com", "admin12345")).get_json()
+    assert body["metadata"]["total_objects"] == len(NOTES)
 
 
 def test_viewer_can_read_but_not_edit(demo):
     c, login = demo
     h = login("vera@example.com")
-    note = c.get("/notes", headers=h).get_json()["items"][0]
+    note = c.get("/notes", headers=h).get_json()["data"]["notes"][0]
     assert c.get(f"/notes/{note['id']}", headers=h).status_code == 200
     r = c.patch(f"/notes/{note['id']}", headers=h, json={"title": "x", "version": note["version"]})
     assert r.status_code == 403
@@ -65,5 +65,5 @@ def test_viewer_can_read_but_not_edit(demo):
 
 def test_member_cannot_open_other_teams_note(demo):
     c, login = demo
-    design = c.get("/notes", headers=login("sam@example.com")).get_json()["items"][0]
+    design = c.get("/notes", headers=login("sam@example.com")).get_json()["data"]["notes"][0]
     assert c.get(f"/notes/{design['id']}", headers=login("lucas@example.com")).status_code == 404

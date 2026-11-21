@@ -56,12 +56,12 @@ def login():
     if not check_password_hash(user.password_hash, data["password"]):
         raise APIError(401, "invalid_credentials", "Invalid email or password.")
     ttl = current_app.config["TOKEN_TTL"]
-    return jsonify(
-        access_token=issue_token(user), token_type="Bearer",
-        expires_in=int(ttl.total_seconds()), user=user.to_dict(),
-    )
+    return jsonify(data={
+        "access_token": issue_token(user), "token_type": "Bearer",
+        "expires_in": int(ttl.total_seconds()), "user": user.to_dict(),
+    })
 
 
 @bp.get("/me")
 def me():
-    return jsonify(user=g.user.to_dict(), permissions=g.user.role.to_dict()["permissions"])
+    return jsonify(data={"user": g.user.to_dict(), "permissions": g.user.role.to_dict()["permissions"]})

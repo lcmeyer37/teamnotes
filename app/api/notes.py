@@ -1,4 +1,4 @@
-from flask import Blueprint, current_app, g, jsonify, request
+from flask import Blueprint, current_app, g, request
 from sqlalchemy.orm.exc import StaleDataError
 
 from .. import audit
@@ -7,7 +7,7 @@ from ..errors import APIError
 from ..extensions import db
 from ..models import Note, Team
 from ..validation import Field, json_body, validate
-from .common import paged_list
+from .common import paginate, respond, scoped
 
 bp = Blueprint("notes", __name__, url_prefix="/notes")
 
@@ -41,7 +41,7 @@ def list_notes():
     if q := request.args.get("q", "").strip():
         where.append(Note.title.ilike(f"%{q}%"))
     stmt = db.select(Note).order_by(Note.updated_at.desc(), Note.id.desc())
-    return paged_list(g.user, "notes", scope, stmt, extra_where=where)
+    return paginate(scoped(stmt, g.user, "notes", scope, where), "notes")
 
 
 @bp.post("")
@@ -57,12 +57,12 @@ def create_note():
     db.session.flush()
     audit.record("note.create", "notes", note.id, team_id=note.team_id, title=note.title)
     db.session.commit()
-    return jsonify(note.to_dict()), 201
+    return respond("note", note.to_dict(), 201)
 
 
 @bp.get("/<int:note_id>")
 def get_note(note_id):
-    return jsonify(load_readable(g.user, Note, "notes", note_id).to_dict())
+    return respond("note", load_readable(g.user, Note, "notes", note_id).to_dict())
 
 
 @bp.route("/<int:note_id>", methods=["PUT", "PATCH"])
@@ -100,7 +100,7 @@ def update_note(note_id):
         db.session.commit()
     except StaleDataError:  # a concurrent writer won the race between our read and write
         raise _conflict(note)
-    return jsonify(note.to_dict())
+    return respond("note", note.to_dict())
 
 
 @bp.delete("/<int:note_id>")

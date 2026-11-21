@@ -1,16 +1,16 @@
 def test_member_crud_in_own_team(api, teams, note):
     lucas = api.as_("lucas")
     assert note["version"] == 1 and note["created_by"] is not None
-    assert lucas.get(f"/notes/{note['id']}").get_json()["content"] == "<h1>hi</h1>"
+    assert lucas.get(f"/notes/{note['id']}").get_json()["data"]["note"]["content"] == "<h1>hi</h1>"
     r = lucas.patch(f"/notes/{note['id']}", json={"title": "Runbook v2", "version": 1})
-    assert r.status_code == 200 and r.get_json()["version"] == 2
+    assert r.status_code == 200 and r.get_json()["data"]["note"]["version"] == 2
     assert lucas.delete(f"/notes/{note['id']}").status_code == 204
     assert lucas.get(f"/notes/{note['id']}").status_code == 404
 
 
 def test_teammate_can_edit_note_they_did_not_create(api, note):
     r = api.as_("octavio").patch(f"/notes/{note['id']}", json={"content": "edited", "version": 1})
-    assert r.status_code == 200 and r.get_json()["updated_by"] != note["created_by"]
+    assert r.status_code == 200 and r.get_json()["data"]["note"]["updated_by"] != note["created_by"]
 
 
 def test_outsider_cannot_see_or_touch_note(api, note):
@@ -18,7 +18,7 @@ def test_outsider_cannot_see_or_touch_note(api, note):
     assert eve.get(f"/notes/{note['id']}").status_code == 404
     assert eve.patch(f"/notes/{note['id']}", json={"title": "x", "version": 1}).status_code == 404
     assert eve.delete(f"/notes/{note['id']}").status_code == 404
-    assert eve.get("/notes").get_json()["total"] == 0
+    assert eve.get("/notes").get_json()["metadata"]["total_objects"] == 0
 
 
 def test_member_cannot_create_note_in_foreign_team(api, teams):
@@ -33,9 +33,9 @@ def test_member_cannot_move_note_to_foreign_team(api, teams, note):
 
 def test_member_can_move_note_between_own_teams(api, teams):
     octavio = api.as_("octavio")
-    n = octavio.post("/notes", json={"team_id": teams["platform"], "title": "t"}).get_json()
+    n = octavio.post("/notes", json={"team_id": teams["platform"], "title": "t"}).get_json()["data"]["note"]
     r = octavio.patch(f"/notes/{n['id']}", json={"team_id": teams["analytics"], "version": 1})
-    assert r.status_code == 200 and r.get_json()["team_id"] == teams["analytics"]
+    assert r.status_code == 200 and r.get_json()["data"]["note"]["team_id"] == teams["analytics"]
 
 
 def test_viewer_is_read_only(api, note, teams):
@@ -59,14 +59,19 @@ def test_list_filters_and_pagination(api, teams):
     for i in range(3):
         octavio.post("/notes", json={"team_id": teams["platform"], "title": f"plat {i}"})
     octavio.post("/notes", json={"team_id": teams["analytics"], "title": "quarterly report"})
-    assert octavio.get("/notes").get_json()["total"] == 4
-    assert octavio.get(f"/notes?team_id={teams['analytics']}").get_json()["total"] == 1
-    assert octavio.get("/notes?q=QUARTER").get_json()["total"] == 1
-    page = octavio.get("/notes?limit=2&offset=2").get_json()
-    assert len(page["items"]) == 2 and page["total"] == 4
-    assert octavio.get("/notes?limit=0").status_code == 422
+    assert octavio.get("/notes").get_json()["metadata"]["total_objects"] == 4
+    assert octavio.get(f"/notes?team_id={teams['analytics']}").get_json()["metadata"]["total_objects"] == 1
+    assert octavio.get("/notes?q=QUARTER").get_json()["metadata"]["total_objects"] == 1
+    r = octavio.get("/notes?page=2&page_size=3").get_json()
+    assert len(r["data"]["notes"]) == 1
+    assert r["metadata"] == {"page": 2, "page_size": 3, "pages": 2, "total_objects": 4}
+    # past the last page: empty list, not an error
+    assert octavio.get("/notes?page=9&page_size=3").get_json()["data"]["notes"] == []
+    r = octavio.get("/notes?page=0&page_size=500")
+    assert r.status_code == 422 and set(r.get_json()["error"]["details"]) == {"page", "page_size"}
+    assert octavio.get("/notes?page=abc").status_code == 422
     # lucas is not in Analytics: the filter can't widen his scope
-    assert api.as_("lucas").get(f"/notes?team_id={teams['analytics']}").get_json()["total"] == 0
+    assert api.as_("lucas").get(f"/notes?team_id={teams['analytics']}").get_json()["metadata"]["total_objects"] == 0
 
 
 def test_stale_version_is_rejected_not_overwritten(api, note):
@@ -76,7 +81,7 @@ def test_stale_version_is_rejected_not_overwritten(api, note):
     r = octavio.patch(f"/notes/{note['id']}", json={"content": "octavio edit", "version": 1})
     assert r.status_code == 409
     assert r.get_json()["error"]["details"]["current_version"] == 2
-    assert lucas.get(f"/notes/{note['id']}").get_json()["content"] == "lucas edit"
+    assert lucas.get(f"/notes/{note['id']}").get_json()["data"]["note"]["content"] == "lucas edit"
 
 
 def test_update_requires_version(api, note):
@@ -86,7 +91,7 @@ def test_update_requires_version(api, note):
 
 def test_put_replaces_content(api, note):
     r = api.as_("lucas").put(f"/notes/{note['id']}", json={"title": "T", "version": 1})
-    assert r.status_code == 200 and r.get_json()["content"] == ""
+    assert r.status_code == 200 and r.get_json()["data"]["note"]["content"] == ""
 
 
 def test_db_level_race_is_caught(app, api, note):

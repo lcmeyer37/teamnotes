@@ -44,7 +44,7 @@ def create_app(config=Config):
     @app.get("/health")
     def health():
         db.session.execute(db.text("SELECT 1"))
-        return jsonify(status="ok")
+        return jsonify(data={"status": "ok"})
 
     @app.get("/")
     def index():

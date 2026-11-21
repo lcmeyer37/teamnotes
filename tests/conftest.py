@@ -64,7 +64,7 @@ def api(app):
     for who in app.ids:
         r = c.post("/auth/login", json={"email": f"{who}@example.com", "password": PASSWORD})
         assert r.status_code == 200, r.get_json()
-        tokens[who] = r.get_json()["access_token"]
+        tokens[who] = r.get_json()["data"]["access_token"]
     return Client(c, tokens)
 
 
@@ -84,4 +84,4 @@ def note(api, teams):
     r = api.as_("lucas").post("/notes", json={"team_id": teams["platform"], "title": "Runbook",
                                                "content": "<h1>hi</h1>"})
     assert r.status_code == 201, r.get_json()
-    return r.get_json()
+    return r.get_json()["data"]["note"]

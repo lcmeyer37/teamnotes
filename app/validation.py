@@ -54,7 +54,8 @@ def validate(data, schema, partial=False):
     return out
 
 
-def pagination(max_limit):
+def pagination(max_page_size, default_page_size=20):
+    """Human-facing paging: `page` counts from 1, `page_size` is items per page."""
     def _int(name, default):
         raw = request.args.get(name, default)
         try:
@@ -62,7 +63,12 @@ def pagination(max_limit):
         except (TypeError, ValueError):
             raise APIError(422, "validation_error", f"Query parameter '{name}' must be an integer.")
 
-    limit, offset = _int("limit", 50), _int("offset", 0)
-    if not 1 <= limit <= max_limit or offset < 0:
-        raise APIError(422, "validation_error", f"limit must be 1..{max_limit} and offset >= 0.")
-    return limit, offset
+    page, page_size = _int("page", 1), _int("page_size", default_page_size)
+    errors = {}
+    if page < 1:
+        errors["page"] = "must be 1 or greater"
+    if not 1 <= page_size <= max_page_size:
+        errors["page_size"] = f"must be between 1 and {max_page_size}"
+    if errors:
+        raise APIError(422, "validation_error", "Invalid pagination parameters.", errors)
+    return page, page_size

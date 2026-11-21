@@ -142,7 +142,7 @@ async function api(method, path, body) {
   if (res.status === 401 && path !== "/auth/login") { logout(); throw new Error("Session expired"); }
   const data = res.status === 204 ? null : await res.json();
   if (!res.ok) { const e = new Error(data.error.message); e.status = res.status; e.body = data; throw e; }
-  return data;
+  return data?.data ?? null;  // success bodies are {"data": {...}, "metadata"?: {...}}
 }
 const can = (res, act) => perms[`${res}:${act}`];
 function flash(msg, kind = "danger") {
@@ -187,7 +187,7 @@ async function boot() {
   $("logoutBtn").classList.remove("d-none");
   $("adminBtn").classList.toggle("d-none", can("users", "create") !== "global");
   $("newNoteBtn").classList.toggle("d-none", !can("notes", "create"));
-  teams = (await api("GET", "/teams?limit=100")).items;
+  teams = (await api("GET", "/teams?page_size=100")).teams;
   const opts = teams.map(t => `<option value="${t.id}">${esc(t.name)}</option>`).join("");
   $("teamFilter").innerHTML = `<option value="">All my teams</option>` + opts;
   $("noteTeam").innerHTML = opts;
@@ -195,10 +195,10 @@ async function boot() {
 }
 
 async function loadNotes() {
-  const params = new URLSearchParams({limit: 100});
+  const params = new URLSearchParams({page_size: 100});
   if ($("teamFilter").value) params.set("team_id", $("teamFilter").value);
   if ($("search").value.trim()) params.set("q", $("search").value.trim());
-  const {items} = await api("GET", `/notes?${params}`);
+  const {notes: items} = await api("GET", `/notes?${params}`);
   const teamName = id => teams.find(t => t.id === id)?.name ?? `team ${id}`;
   $("noteList").innerHTML = items.map(n =>
     `<button type="button" class="list-group-item list-group-item-action ${current?.id === n.id ? "active" : ""}" data-id="${n.id}">
@@ -209,7 +209,7 @@ $("teamFilter").onchange = loadNotes;
 $("search").oninput = () => { clearTimeout(window._s); window._s = setTimeout(loadNotes, 250); };
 $("noteList").onclick = async e => {
   const a = e.target.closest("[data-id]"); if (!a) return;
-  openNote(await api("GET", `/notes/${a.dataset.id}`));
+  openNote((await api("GET", `/notes/${a.dataset.id}`)).note);
 };
 
 function openNote(n) {
@@ -310,7 +310,7 @@ $("saveBtn").onclick = async () => {
   if (mode === "visual") syncFromVisual();
   const body = {title: $("title").value, content: $("content").value, team_id: Number($("noteTeam").value)};
   try {
-    const saved = current.id
+    const {note: saved} = current.id
       ? await api("PATCH", `/notes/${current.id}`, {...body, version: current.version})
       : await api("POST", "/notes", body);
     flash("Saved.", "success"); openNote(saved);
@@ -330,15 +330,15 @@ $("deleteBtn").onclick = async () => {
 $("adminBtn").onclick = () => { show("adminView"); loadAdmin(); };
 $("backBtn").onclick = () => { show("notesView"); boot(); };
 async function loadAdmin() {
-  const [users, allTeams, audit] = await Promise.all([api("GET", "/users?limit=100"), api("GET", "/teams?limit=100"), api("GET", "/audit?limit=25")]);
-  $("userRows").innerHTML = users.items.map(u => `<tr><td>${u.id}</td><td>${esc(u.name)}</td><td>${esc(u.email)}</td>
+  const [users, allTeams, audit] = await Promise.all([api("GET", "/users?page_size=100"), api("GET", "/teams?page_size=100"), api("GET", "/audit?page_size=25")]);
+  $("userRows").innerHTML = users.users.map(u => `<tr><td>${u.id}</td><td>${esc(u.name)}</td><td>${esc(u.email)}</td>
      <td>${u.role}</td><td>${u.team_ids.join(", ")}</td>
      <td>${u.id === me.id ? "" : `<button class="btn btn-sm btn-link text-danger p-0" data-del-user="${u.id}">delete</button>`}</td></tr>`).join("");
-  const rosters = await Promise.all(allTeams.items.map(t => api("GET", `/teams/${t.id}/members`)));
-  $("teamRows").innerHTML = allTeams.items.map((t, i) => `<tr><td>${t.id}</td><td>${esc(t.name)}</td>
-     <td>${rosters[i].items.map(m => esc(m.name)).join(", ")}</td>
+  const rosters = await Promise.all(allTeams.teams.map(t => api("GET", `/teams/${t.id}/members`)));
+  $("teamRows").innerHTML = allTeams.teams.map((t, i) => `<tr><td>${t.id}</td><td>${esc(t.name)}</td>
+     <td>${rosters[i].members.map(m => esc(m.name)).join(", ")}</td>
      <td><button class="btn btn-sm btn-link text-danger p-0" data-del-team="${t.id}">delete</button></td></tr>`).join("");
-  $("auditList").innerHTML = audit.items.map(a => `<li><code>${esc(a.created_at.slice(0, 19))}</code> user ${a.actor_id ?? "?"} · <b>${esc(a.action)}</b> #${a.resource_id ?? ""}</li>`).join("");
+  $("auditList").innerHTML = audit.audit_log.map(a => `<li><code>${esc(a.created_at.slice(0, 19))}</code> user ${a.actor_id ?? "?"} · <b>${esc(a.action)}</b> #${a.resource_id ?? ""}</li>`).join("");
 }
 document.body.addEventListener("click", async e => {
   const u = e.target.dataset.delUser, t = e.target.dataset.delTeam;
