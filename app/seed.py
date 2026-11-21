@@ -1,6 +1,6 @@
 """Role definitions live in code (reviewed + versioned) and are synced into the DB."""
 from .extensions import db
-from .models import ACTIONS, Permission, Role, Team, TeamMembership, User
+from .models import ACTIONS, Permission, Role, User
 
 CRUD = {a: "global" for a in ACTIONS}
 
@@ -64,19 +64,7 @@ def ensure_user(name, email, password, role_name):
 
 
 def demo_data():
-    """A small, realistic dataset for trying the API by hand."""
-    alpha = db.session.scalar(db.select(Team).where(Team.name == "Platform")) or Team(name="Platform")
-    beta = db.session.scalar(db.select(Team).where(Team.name == "Analytics")) or Team(name="Analytics")
-    db.session.add_all([alpha, beta])
-    db.session.flush()
-    people = [
-        ("Lucas", "lucas@example.com", "member", [alpha]),
-        ("Octavio", "octavio@example.com", "member", [alpha, beta]),
-        ("Vera", "vera@example.com", "viewer", [beta]),
-    ]
-    for name, email, role, teams in people:
-        u = ensure_user(name, email, "password123", role)
-        for t in teams:
-            if t.id not in u.team_ids:
-                db.session.add(TeamMembership(user_id=u.id, team_id=t.id))
-    db.session.flush()
+    """Demo teams, users and example notes; see app/demo.py."""
+    from .demo import load_demo_data
+
+    load_demo_data()
