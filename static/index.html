@@ -8,8 +8,11 @@
 <style>
   body { background:#f6f7f9; }
   #noteList .list-group-item { cursor:pointer; text-align:left; }
-  #content { font-family: ui-monospace, monospace; min-height: 320px; }
-  #preview { width:100%; min-height:320px; border:1px solid #dee2e6; border-radius:.375rem; background:#fff; }
+  .pane { width:100%; height:480px; border:1px solid #dee2e6; border-top:0; background:#fff; }
+  #content { font-family: ui-monospace, monospace; font-size:13px; resize:vertical; border-radius:0; }
+  #toolbar { border:1px solid #dee2e6; border-top:0; background:#fff; }
+  #toolbar .btn { min-width:34px; }
+  #modeTabs .nav-link { padding:.35rem .9rem; }
 </style>
 </head>
 <body>
@@ -27,12 +30,13 @@
 
   <!-- login -->
   <div id="loginView" class="row justify-content-center">
-    <form id="loginForm" class="col-md-4 card card-body">
+    <form id="loginForm" class="col-md-6 col-lg-5 card card-body">
       <h5>Sign in</h5>
       <input class="form-control mb-2" id="email" placeholder="email" value="lucas@example.com">
       <input class="form-control mb-2" id="password" type="password" placeholder="password" value="password123">
       <button class="btn btn-primary">Sign in</button>
-      <small class="text-muted mt-2">Demo: admin@example.com / admin12345 · lucas, octavio (members), vera (viewer) @example.com / password123</small>
+      <div class="small text-muted mt-3 mb-1">Demo accounts (click to sign in):</div>
+      <div class="list-group small" id="demoAccounts"></div>
     </form>
   </div>
 
@@ -53,14 +57,39 @@
           <button class="btn btn-outline-danger" id="deleteBtn">Delete</button>
         </div>
         <div class="small text-muted mb-2" id="meta"></div>
-        <div class="row">
-          <div class="col-lg-6"><textarea class="form-control" id="content" placeholder="Plain text or an HTML/CSS/JS artifact"></textarea></div>
-          <div class="col-lg-6">
-            <!-- sandbox without allow-same-origin: note scripts run in an opaque origin
-                 and cannot read this page, its storage, or the auth token. -->
-            <iframe id="preview" sandbox="allow-scripts" title="preview"></iframe>
-          </div>
+        <ul class="nav nav-tabs" id="modeTabs">
+          <li class="nav-item"><button class="nav-link" data-mode="visual">✎ Visual</button></li>
+          <li class="nav-item"><button class="nav-link" data-mode="code">&lt;/&gt; HTML</button></li>
+          <li class="nav-item"><button class="nav-link" data-mode="preview">▶ Preview</button></li>
+        </ul>
+        <div id="toolbar" class="d-flex flex-wrap gap-1 p-1">
+          <select class="form-select form-select-sm w-auto" id="blockFmt" title="Paragraph style">
+            <option value="P">Paragraph</option><option value="H1">Heading 1</option>
+            <option value="H2">Heading 2</option><option value="H3">Heading 3</option>
+            <option value="BLOCKQUOTE">Quote</option><option value="PRE">Code block</option>
+          </select>
+          <button class="btn btn-sm btn-light fw-bold" data-cmd="bold" title="Bold (Ctrl+B)">B</button>
+          <button class="btn btn-sm btn-light fst-italic" data-cmd="italic" title="Italic (Ctrl+I)">I</button>
+          <button class="btn btn-sm btn-light text-decoration-underline" data-cmd="underline" title="Underline (Ctrl+U)">U</button>
+          <button class="btn btn-sm btn-light text-decoration-line-through" data-cmd="strikeThrough" title="Strikethrough">S</button>
+          <button class="btn btn-sm btn-light" data-cmd="insertUnorderedList" title="Bullet list">• List</button>
+          <button class="btn btn-sm btn-light" data-cmd="insertOrderedList" title="Numbered list">1. List</button>
+          <button class="btn btn-sm btn-light" data-cmd="createLink" title="Link">🔗</button>
+          <button class="btn btn-sm btn-light" data-cmd="insertHorizontalRule" title="Divider">―</button>
+          <input type="color" class="form-control form-control-sm form-control-color" id="foreColor" value="#d63384" title="Text colour">
+          <button class="btn btn-sm btn-light" data-cmd="removeFormat" title="Clear formatting">⌫ fmt</button>
+          <button class="btn btn-sm btn-light" data-cmd="undo" title="Undo (Ctrl+Z)">↶</button>
+          <button class="btn btn-sm btn-light" data-cmd="redo" title="Redo (Ctrl+Y)">↷</button>
         </div>
+        <!-- Visual: editable, but sandboxed WITHOUT allow-scripts, so nothing in the note
+             (scripts, onclick=..., onerror=...) can execute while it is being edited. -->
+        <iframe id="visual" class="pane" sandbox="allow-same-origin" title="visual editor"></iframe>
+        <textarea class="form-control pane d-none" id="content" spellcheck="false"
+                  placeholder="Plain text, or an HTML/CSS/JS artifact"></textarea>
+        <!-- Preview: scripts run, but WITHOUT allow-same-origin they live in an opaque
+             origin and cannot read this page, its storage, or the auth token. -->
+        <iframe id="preview" class="pane d-none" sandbox="allow-scripts" title="preview"></iframe>
+        <div class="small text-muted mt-1" id="modeHint"></div>
       </div>
       <p id="empty" class="text-muted">Select or create a note.</p>
     </div>
@@ -124,6 +153,23 @@ function flash(msg, kind = "danger") {
 function show(view) { for (const v of ["loginView", "notesView", "adminView"]) $(v).classList.toggle("d-none", v !== view); }
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
+const DEMO_ACCOUNTS = [
+  ["admin@example.com", "admin12345", "Super user (admin)", "everything, all teams"],
+  ["lucas@example.com", "password123", "Lucas · member", "Platform"],
+  ["octavio@example.com", "password123", "Octavio · member", "Platform + Analytics"],
+  ["maya@example.com", "password123", "Maya · member", "Analytics"],
+  ["sam@example.com", "password123", "Sam · member", "Design"],
+  ["vera@example.com", "password123", "Vera · viewer", "Analytics, read-only"],
+];
+$("demoAccounts").innerHTML = DEMO_ACCOUNTS.map(([email, pw, who, scope]) =>
+  `<button type="button" class="list-group-item list-group-item-action d-flex justify-content-between"
+     data-email="${email}" data-pw="${pw}"><span><b>${who}</b> <span class="text-muted">${email}</span></span>
+     <span class="text-muted">${scope}</span></button>`).join("");
+$("demoAccounts").onclick = e => {
+  const b = e.target.closest("[data-email]"); if (!b) return;
+  $("email").value = b.dataset.email; $("password").value = b.dataset.pw;
+  $("loginForm").requestSubmit();
+};
 $("loginForm").onsubmit = async e => {
   e.preventDefault();
   try {
@@ -169,19 +215,99 @@ $("noteList").onclick = async e => {
 function openNote(n) {
   current = n;
   $("editor").classList.remove("d-none"); $("empty").classList.add("d-none");
-  $("title").value = n.title ?? ""; $("content").value = n.content ?? "";
+  $("title").value = n.title ?? ""; $("content").value = n.content ?? ""; visualDirty = false;
   $("noteTeam").value = n.team_id ?? ($("teamFilter").value || teams[0]?.id);
   const editable = n.id ? can("notes", "update") : can("notes", "create");
-  for (const id of ["title", "content", "noteTeam", "saveBtn"]) $(id).disabled = !editable;
+  for (const id of ["title", "noteTeam", "saveBtn"]) $(id).disabled = !editable;
+  $("content").readOnly = !editable; canEdit = !!editable;
   $("deleteBtn").classList.toggle("d-none", !n.id || !can("notes", "delete"));
   $("meta").textContent = n.id ? `version ${n.version} · updated ${new Date(n.updated_at).toLocaleString()}` : "new note";
-  renderPreview(); loadNotes();
+  mode = null;
+  setMode(hasScript(n.content) ? "preview" : "visual");
+  loadNotes();
 }
-function renderPreview() { $("preview").srcdoc = $("content").value; }
-$("content").oninput = () => { clearTimeout(window._p); window._p = setTimeout(renderPreview, 300); };
+
+// ---------- editor: Visual (rich text) / HTML (source) / Preview (runs scripts) ----------
+// $("content").value is the source of truth. Visual edits are serialized back into it
+// when you leave Visual mode or save; untouched notes are never re-serialized.
+let mode = null, canEdit = false, visualDirty = false;
+const EDITOR_CSS_ID = "__tn_editor_css";
+const hasScript = html => /<script[\s>]/i.test(html || "");
+const isPlainText = s => !/<[a-z!\/][^>]*>/i.test(s || "");
+
+function setMode(m) {
+  if (mode === "visual") syncFromVisual();
+  mode = m;
+  document.querySelectorAll("#modeTabs .nav-link").forEach(b => b.classList.toggle("active", b.dataset.mode === m));
+  $("visual").classList.toggle("d-none", m !== "visual");
+  $("content").classList.toggle("d-none", m !== "code");
+  $("preview").classList.toggle("d-none", m !== "preview");
+  $("toolbar").classList.toggle("d-none", !(m === "visual" && canEdit));
+  if (m === "visual") loadVisual();
+  if (m === "preview") $("preview").srcdoc = $("content").value;
+  const scripted = hasScript($("content").value);
+  $("modeHint").textContent = {
+    visual: !canEdit ? "Read-only: your role can view this note but not edit it."
+          : scripted ? "This note is interactive. Its scripts don't run while editing: change the text here, use HTML to change behaviour, and Preview to try it."
+          : "Edit like a normal document. Select text and use the toolbar.",
+    code: "The note's source: HTML, CSS and JavaScript. Use this to build interactive notes.",
+    preview: "Live result. Scripts run in a sandbox that cannot access your account.",
+  }[m];
+}
+document.querySelectorAll("#modeTabs .nav-link").forEach(b => b.onclick = () => setMode(b.dataset.mode));
+
+function loadVisual() {
+  const src = $("content").value;
+  const frame = $("visual");
+  frame.onload = () => {
+    const doc = frame.contentDocument;
+    const css = doc.createElement("style");
+    css.id = EDITOR_CSS_ID;
+    css.textContent = "body{font-family:system-ui,sans-serif;padding:12px 16px;line-height:1.5;margin:0}" +
+                      "body:empty::before{content:'Start typing…';color:#adb5bd}";
+    doc.head.appendChild(css);
+    doc.designMode = canEdit ? "on" : "off";
+    doc.addEventListener("input", () => { visualDirty = true; });
+  };
+  // Plain text keeps its line breaks in Visual mode.
+  frame.srcdoc = isPlainText(src) && src
+    ? `<div style="white-space:pre-wrap">${esc(src)}</div>` : src;
+}
+
+function syncFromVisual() {
+  if (!visualDirty) return;
+  const doc = $("visual").contentDocument;
+  const css = doc.getElementById(EDITOR_CSS_ID);
+  css?.remove();
+  const original = $("content").value;
+  $("content").value = /<html[\s>]/i.test(original)
+    ? "<!doctype html>\n" + doc.documentElement.outerHTML
+    : (doc.head.innerHTML + doc.body.innerHTML).trim();
+  if (css) doc.head.appendChild(css);
+  visualDirty = false;
+}
+
+function exec(cmd, arg = null) {
+  const frame = $("visual"), doc = frame.contentDocument;
+  frame.contentWindow.focus();
+  doc.execCommand(cmd, false, arg);
+  visualDirty = true;
+}
+// keep the selection inside the iframe when toolbar buttons are clicked
+$("toolbar").addEventListener("mousedown", e => { if (e.target.closest("button")) e.preventDefault(); });
+$("toolbar").addEventListener("click", e => {
+  const b = e.target.closest("[data-cmd]"); if (!b) return;
+  if (b.dataset.cmd === "createLink") {
+    const url = prompt("Link URL", "https://");
+    if (url && /^(https?:|mailto:)/i.test(url)) exec("createLink", url);
+  } else exec(b.dataset.cmd);
+});
+$("blockFmt").onchange = e => { exec("formatBlock", e.target.value); e.target.value = "P"; };
+$("foreColor").oninput = e => exec("foreColor", e.target.value);
 $("newNoteBtn").onclick = () => openNote({title: "", content: ""});
 
 $("saveBtn").onclick = async () => {
+  if (mode === "visual") syncFromVisual();
   const body = {title: $("title").value, content: $("content").value, team_id: Number($("noteTeam").value)};
   try {
     const saved = current.id
