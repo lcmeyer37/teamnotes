@@ -4,7 +4,7 @@ A Flask + PostgreSQL REST API where users capture notes inside **teams**, with
 **scoped role-based access control** (every permission is *resource × action × scope*),
 **optimistic concurrency** so two people editing the same note can't silently overwrite
 each other, and a **transactional audit log** of every change.
-A small Bootstrap frontend (`/`) is included to exercise the API. It's a client, not the deliverable.
+The repo also ships a Bootstrap web client at `/` for signing in, browsing and editing notes, and administering users and teams.
 
 ---
 
@@ -85,7 +85,7 @@ Every response uses one of three envelopes, keyed by resource name:
 ```
 
 - Pagination: `page` starts at 1 (default 1), `page_size` is 1..100 (default 20). The server turns
-  these into `LIMIT`/`OFFSET` in SQL. A page past the end returns an empty list, not an error.
+  these into `LIMIT`/`OFFSET` in SQL. A page past the end returns an empty list with its metadata.
   Bad values return 422 with one entry per parameter in `details`.
 - Keys: `user`/`users`, `team`/`teams`, `note`/`notes`, `members`, `membership`, `roles`, `audit_log`.
   `POST /auth/login` returns `data.access_token`, `data.token_type`, `data.expires_in`, `data.user`;
@@ -111,7 +111,7 @@ Every response uses one of three envelopes, keyed by resource name:
 | GET | `/notes/{id}` | notes:read | |
 | PUT/PATCH | `/notes/{id}` | notes:update | **`version` required**; 409 on conflict |
 | DELETE | `/notes/{id}` | notes:delete | |
-| GET | `/roles` | any | the policy itself (not a secret) |
+| GET | `/roles` | any | the role policy, readable by every user |
 | GET | `/audit?actor_id=&resource_type=&resource_id=` | audit:read | admin only |
 
 `PATCH` = partial update. `PUT` = full replacement (all required fields must be sent).
@@ -154,12 +154,11 @@ questions in `app/authz.py`:
 1. **`require(user, resource, action)` → scope.** Does the role grant this at all? If not, **403**.
 2. **`in_scope(user, resource, scope, obj)`.** Does this object fall inside that scope?
    List endpoints use `scope_filter()`, the same rule expressed as a SQL predicate, so
-   filtering happens in the database. A page never "loses" rows to Python-side filtering,
-   and `total` is honest.
+   filtering happens in the database, so every page is full and `total_objects` is exact.
 
 Consequences I chose on purpose:
-- **Out-of-scope reads return 404, not 403.** The API never confirms that note 42 exists
-  to someone who can't see it.
+- **Out-of-scope reads return 404.** To someone outside its scope, note 42 looks exactly like a
+  note that doesn't exist.
 - **Writes are checked against the *resulting* object**, so creating a note in, or moving a note
   into, a team outside your scope is refused. This uses the same `in_scope` function as reads.
 - **Changing a role requires a *global* `users:update` grant.** "Edit self" must not mean
@@ -170,7 +169,7 @@ Consequences I chose on purpose:
   access (delete the user, change the role, remove from a team) takes effect immediately
   instead of when a JWT expires.
 
-### 2. Concurrent editing: optimistic concurrency, not real-time sync
+### 2. Concurrent editing: optimistic concurrency
 "Several people working on the same note" has two failure modes: **lost updates** (my save
 silently erases yours) and **lack of liveness** (I don't see your edits as you type). I solved the
 first properly and deliberately deferred the second.
@@ -178,14 +177,13 @@ first properly and deliberately deferred the second.
 - Every note has a `version`. Updates **must** send the version they were based on.
   If it doesn't match, the API returns **409 `version_conflict`** with the current version and
   the client re-applies the edit. The frontend keeps your unsaved text when this happens.
-- The check isn't just a read-then-compare in Python, which would still race. SQLAlchemy's
-  `version_id_col` makes the write itself `UPDATE … WHERE id = :id AND version = :seen`.
+- The check is enforced by the database write itself: SQLAlchemy's `version_id_col` makes it `UPDATE … WHERE id = :id AND version = :seen`.
   If a concurrent writer committed in between, zero rows match and that also becomes a 409.
   `test_db_level_race_is_caught` forces exactly that interleaving.
 
-Why not WebSockets and live co-editing now: correct real-time collaboration needs OT or a CRDT
+Live co-editing over WebSockets is the next step. Correct real-time collaboration needs OT or a CRDT
 (e.g. Yjs/Automerge), presence and reconnection handling. That's a large, separate system.
-A half-built version would corrupt documents, which is worse than an honest 409.
+Optimistic concurrency keeps every saved document consistent in the meantime.
 Optimistic concurrency is also the foundation a real-time layer would keep using for
 persistence (see "With more time").
 
@@ -273,3 +271,8 @@ app/
 static/index.html  Bootstrap client (demo login, Visual/HTML/Preview editor, admin)
 tests/             pytest suite
 ```
+
+---
+
+## Credits
+Designed and built by **Lucas Meyer**, with Anthropic's Claude models used through Ollie Assistant.
