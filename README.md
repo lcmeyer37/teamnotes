@@ -273,5 +273,13 @@ tests/             pytest suite
 
 ---
 
+## License
+Copyright © 2026 Lucas Meyer. All rights reserved.
+
+You may view, run and evaluate this code for personal, educational and assessment purposes.
+**Commercial use is not permitted** without prior written permission from the author.
+
+---
+
 ## Credits
 Designed and built by **Lucas Meyer**, with Anthropic's Claude models used through Ollie Assistant.
