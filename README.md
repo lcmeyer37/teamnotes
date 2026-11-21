@@ -18,12 +18,19 @@ docker compose up --build
 On start the container runs `flask init-db`, which is idempotent. It creates the tables, syncs the role
 grants, ensures the admin account and (with `SEED_DEMO=1`, the compose default) loads demo data.
 
-| account | password | role | teams |
-|---|---|---|---|
-| admin@example.com | admin12345 | admin | (all, globally) |
-| lucas@example.com | password123 | member | Platform |
-| octavio@example.com | password123 | member | Platform, Analytics |
-| vera@example.com | password123 | viewer | Analytics |
+| account | password | role | teams | sees |
+|---|---|---|---|---|
+| **admin@example.com** | **admin12345** | **admin (super user)** | all, globally | all 7 notes, users, teams, audit |
+| lucas@example.com | password123 | member | Platform | 3 Platform notes |
+| octavio@example.com | password123 | member | Platform, Analytics | 5 notes across both teams |
+| maya@example.com | password123 | member | Analytics | 2 Analytics notes |
+| sam@example.com | password123 | member | Design | 2 Design notes |
+| vera@example.com | password123 | viewer | Analytics | 2 Analytics notes, read-only |
+
+The login screen lists these accounts; click one to sign in as that user.
+Example notes (`app/demo.py`) range from plain text, through rich documents (a runbook and meeting notes),
+to interactive artifacts (a deploy checklist with a progress bar, a conversion calculator and a colour palette).
+`tests/test_demo.py` asserts that each demo user sees exactly their own teams' notes.
 
 Override `SECRET_KEY`, `ADMIN_EMAIL`, `ADMIN_PASSWORD` via environment for anything real.
 
@@ -41,7 +48,7 @@ export SECRET_KEY=$(python3 -c 'import secrets;print(secrets.token_hex(32))')
 .venv/bin/python -m pytest -q                       # in-memory SQLite, ~3 s
 TEST_DATABASE_URL=postgresql+psycopg2://... .venv/bin/python -m pytest -q   # same suite on Postgres
 ```
-40 tests: auth, the per-role permission matrix, scope leakage (can an outsider see or touch
+48 tests: the demo data's scoping, auth, the per-role permission matrix, scope leakage (can an outsider see or touch
 another team's data?), privilege escalation, version conflicts including a DB-level race, and
 audit integrity. The suite passes on both SQLite and PostgreSQL 17.
 
@@ -171,6 +178,21 @@ artifacts. That is stored XSS by design, so the safety boundary is explicit:
   and `parent.sessionStorage` throws `SecurityError`.
 - Size is capped (1M characters per note, 2 MB per request).
 
+### 4. One note, three ways to edit it
+Interactive notes need code, but people mostly want to write text. The editor has three tabs:
+- **Visual**: a normal rich-text editor (headings, bold/italic, lists, links, colour, undo) for
+  non-programmers. The note is loaded into an iframe with `sandbox="allow-same-origin"` and **no**
+  `allow-scripts`, so the page can edit it while nothing inside it (`<script>`, `onclick=`, `onerror=`)
+  can execute. Text edits keep an interactive note's scripts intact. A note is only re-serialized if
+  it was actually edited in Visual.
+- **HTML**: the raw source, for building interactive notes.
+- **Preview**: runs the note in the script-enabled sandbox described above.
+
+Interactive notes open in Preview, others in Visual. Viewers get the same tabs, read-only.
+This was verified in headless Chrome, including an `<img onerror=...>` probe that did not fire in Visual mode.
+The toolbar uses `document.execCommand`. It is deprecated but still supported by every browser,
+and it needs no build step. A real product would use ProseMirror/TipTap (see "With more time").
+
 ### Smaller choices
 - **Audit rows are written in the same transaction as the change** they describe. A failed
   or rolled-back request leaves no audit entry, and a committed change always has one.
@@ -192,6 +214,8 @@ artifacts. That is stored XSS by design, so the safety boundary is explicit:
 - **Real-time co-editing:** WebSocket rooms per note (e.g. Flask-Sock or a small separate
   async service), a CRDT (Yjs) for merge, presence/cursors, and Postgres `LISTEN/NOTIFY` or Redis
   pub/sub to fan out across workers. The existing `version` would become the snapshot or compaction point.
+- **A proper editor engine** (TipTap/ProseMirror) instead of `execCommand`, which is also what Yjs
+  binds to for real-time co-editing.
 - **Alembic migrations** instead of `create_all()`.
 - **Custom roles and per-team roles** through the API (e.g. lucas is an editor in Platform but a viewer in
   Analytics). The `permissions` table already supports arbitrary grants. What's missing is a
@@ -219,11 +243,12 @@ app/
   models.py        schema
   authz.py         scope resolution: require / in_scope / scope_filter
   auth.py          login, JWT, password hashing
-  seed.py          role definitions + demo data
+  seed.py          role definitions, admin bootstrap
+  demo.py          demo teams, users and example notes
   audit.py         transactional audit helper
   validation.py    request validation + pagination
   errors.py        uniform JSON errors
   api/             users, teams (+members), notes, roles, audit
-static/index.html  Bootstrap client (login, notes, sandboxed preview, admin)
+static/index.html  Bootstrap client (demo login, Visual/HTML/Preview editor, admin)
 tests/             pytest suite
 ```
