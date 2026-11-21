@@ -283,3 +283,5 @@ You may view, run and evaluate this code for personal, educational and assessmen
 
 ## Credits
 Designed and built by **Lucas Meyer**, with Anthropic's Claude models used through Ollie Assistant.
+
+Created for a 3-hour technical assessment that allowed the use of AI tooling.
