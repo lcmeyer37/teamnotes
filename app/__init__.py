@@ -9,7 +9,7 @@ from .config import Config
 from .errors import register_error_handlers
 from .extensions import db
 
-PUBLIC_ENDPOINTS = {"auth.login", "health", "index", "static"}
+PUBLIC_ENDPOINTS = {"auth.login", "health", "index", "sandbox", "static"}
 STATIC_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "static")
 
 
@@ -49,6 +49,14 @@ def create_app(config=Config):
     @app.get("/")
     def index():
         return send_from_directory(STATIC_DIR, "index.html")
+
+    @app.get("/sandbox")
+    def sandbox():
+        """Host page for note previews. The CSP header sandboxes it even if opened directly."""
+        resp = send_from_directory(STATIC_DIR, "sandbox.html")
+        resp.headers["Content-Security-Policy"] = "sandbox allow-scripts"
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
 
     @app.cli.command("init-db")
     @click.option("--demo", is_flag=True, help="Also load demo teams and users.")

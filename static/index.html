@@ -244,7 +244,7 @@ function setMode(m) {
   $("preview").classList.toggle("d-none", m !== "preview");
   $("toolbar").classList.toggle("d-none", !(m === "visual" && canEdit));
   if (m === "visual") loadVisual();
-  if (m === "preview") $("preview").srcdoc = $("content").value;
+  if (m === "preview") renderPreview();
   const scripted = hasScript($("content").value);
   $("modeHint").textContent = {
     visual: !canEdit ? "Read-only: your role can view this note but not edit it."
@@ -255,6 +255,18 @@ function setMode(m) {
   }[m];
 }
 document.querySelectorAll("#modeTabs .nav-link").forEach(b => b.onclick = () => setMode(b.dataset.mode));
+
+// Preview loads /sandbox (a real page) and receives the note's HTML by postMessage.
+let previewSeq = 0, pendingPreview = null;
+function renderPreview() {
+  pendingPreview = $("content").value;
+  $("preview").src = `/sandbox?n=${++previewSeq}`;
+}
+addEventListener("message", e => {
+  if (e.source !== $("preview").contentWindow || e.data !== "tn-sandbox-ready" || pendingPreview === null) return;
+  e.source.postMessage(pendingPreview, "*");  // opaque-origin frame: "*" is the only valid target
+  pendingPreview = null;
+});
 
 function loadVisual() {
   const src = $("content").value;
