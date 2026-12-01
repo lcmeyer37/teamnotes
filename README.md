@@ -34,6 +34,22 @@ to interactive artifacts (a deploy checklist with a progress bar, a conversion c
 
 Override `SECRET_KEY`, `ADMIN_EMAIL`, `ADMIN_PASSWORD` via environment for anything real.
 
+### Look at the database
+The compose stack also starts **Adminer**, a web database browser, at **http://localhost:8080**:
+
+| field | value |
+|---|---|
+| System | PostgreSQL |
+| Server | `db` |
+| Username / Password | `teamnotes` / `teamnotes` |
+| Database | `teamnotes` |
+
+Postgres is also published on `localhost:5432` (this machine only), so DBeaver, pgAdmin or `psql` can
+connect with the same credentials, using `localhost` as the host. From a terminal:
+```bash
+docker compose exec db psql -U teamnotes      # then \dt to list tables, \d notes to describe one
+```
+
 ### Local (no Docker)
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
